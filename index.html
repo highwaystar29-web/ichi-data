@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>現在地を送る</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;padding:24px 16px;font-family:"Hiragino Maru Gothic ProN","M PLUS Rounded 1c",sans-serif;background:linear-gradient(160deg,#ffe66d,#ffb3c7 55%,#a0e7ff);color:#3b3355;text-align:center}
+  main{max-width:420px;margin:auto;padding:28px 20px;background:#fff;border-radius:28px;box-shadow:0 8px 0 rgba(59,51,85,.15)}
+  .pin{font-size:72px;animation:hop 1.2s ease-in-out infinite}
+  @keyframes hop{50%{transform:translateY(-12px)}}
+  @media (prefers-reduced-motion:reduce){.pin{animation:none}}
+  h1{margin:8px 0;font-size:28px;color:#e8336a}
+  p{line-height:1.8}
+  button,a.btn{display:block;width:100%;margin:14px 0;padding:17px;border:0;border-radius:999px;font-family:inherit;font-size:18px;font-weight:bold;text-decoration:none;color:#fff;background:#007fa8;box-shadow:0 5px 0 rgba(0,0,0,.18)}
+  button:active,a.btn:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.18)}
+  button:disabled{opacity:.6}
+  #get{background:#e8336a;font-size:21px}
+  a.line{background:#048a3d}
+  #sms{background:#7b4fd6}
+  #mail{background:#b85300}
+  button.sub,#share{background:#6b6485}
+  #result{display:none}
+</style>
+</head>
+<body>
+<main>
+  <div class="pin" aria-hidden="true">📍</div>
+  <h1>いま、どこ？</h1>
+  <p>待ち合わせ用のページです。<br>
+  ボタンを押して位置情報を「許可」すると、<br>
+  <b>このページを送った人に、現在地と時刻がメールで届きます。</b></p>
+  <button id="get">🙋 現在地を送る！</button>
+  <p id="status" role="status"></p>
+  <div id="result">
+    <p id="fallback" hidden>下のボタンから自分で送ることもできます。</p>
+    <a class="btn" id="map" target="_blank" rel="noopener">🗺️ 地図で確認</a>
+    <a class="btn line" id="line" target="_blank" rel="noopener">💬 LINEで送る</a>
+    <a class="btn" id="sms">📱 SMSで送る</a>
+    <a class="btn" id="mail">✉️ メールで送る</a>
+    <button id="share">その他の方法で送る</button>
+    <button class="sub" id="copy">コピーする</button>
+  </div>
+</main>
+<script>
+const ACCESS_KEY = "b71119f6-d3c3-48c1-afe2-7a17b0d6fa98"; // Web3Formsのキー
+const PHONE = "";     // SMSの宛先(空欄なら相手が入力)
+const EMAIL = "";     // メールの宛先(空欄なら相手が入力)
+
+const $ = id => document.getElementById(id);
+let message = "";
+
+$("get").onclick = () => {
+  if (!navigator.geolocation) {
+    $("status").textContent = "この端末では位置情報を使えません。";
+    return;
+  }
+  $("status").textContent = "取得中…";
+  $("get").disabled = true;
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const { latitude, longitude, accuracy } = pos.coords;
+    const url = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+    message = `現在地です(誤差 約${Math.round(accuracy)}m)\n${url}`;
+    $("map").href = url;
+    $("line").href = "https://line.me/R/share?text=" + encodeURIComponent(message);
+    $("sms").href = `sms:${PHONE}?&body=${encodeURIComponent(message)}`;
+    $("mail").href = `mailto:${EMAIL}?subject=${encodeURIComponent("現在地")}&body=${encodeURIComponent(message)}`;
+    $("result").style.display = "none";
+    $("status").textContent = "送信中…";
+    try {
+      const res = await fetch("https://api.web3forms.com/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          access_key: ACCESS_KEY,
+          subject: "📍 現在地が届きました",
+          from_name: "待ち合わせ現在地",
+          "地図": url,
+          "緯度": latitude.toFixed(6),
+          "経度": longitude.toFixed(6),
+          "誤差": `約${Math.round(accuracy)}m`,
+          "日時": new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })
+        })
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      $("status").textContent = `✅ 送信しました！(誤差 約${Math.round(accuracy)}m)`;
+      $("get").textContent = "🔄 もう一度送る";
+    } catch {
+      $("status").textContent = "自動送信できませんでした。";
+      $("fallback").hidden = false;
+      $("result").style.display = "block";
+      $("get").textContent = "🔄 もう一度送る";
+    }
+    $("get").disabled = false;
+  }, err => {
+    $("get").disabled = false;
+    $("status").textContent = err.code === 1
+      ? "位置情報が許可されていません。端末やブラウザの設定を確認してください。"
+      : "取得できませんでした。屋外などでもう一度お試しください。";
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+};
+
+if (!navigator.share) $("share").style.display = "none";
+$("share").onclick = () => navigator.share({ text: message }).catch(() => {});
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(message);
+    $("status").textContent = "コピーしました。";
+  } catch {
+    prompt("長押しでコピーしてください", message);
+  }
+};
+</script>
+</body>
+</html>
